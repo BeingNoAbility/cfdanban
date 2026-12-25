@@ -707,27 +707,30 @@ describe("Real workerd (Miniflare 5) runtime integration suite", () => {
     expect(counter.hits["GET /v0/subjects/2003"]).toBe(2);
   }, 15_000);
 
-  it("enforces optional UPSTREAM_RATE_LIMITER (native workerd ratelimits binding) on cold API misses only", async () => {
-    // 1st cold dandan miss (cacheable GET) -> 200 MISS
+  it("enforces optional UPSTREAM_RATE_LIMITER (native workerd ratelimits binding) on cold API misses only with per-IP isolation", async () => {
+    const ip1Headers = { ...authHeaders, "CF-Connecting-IP": "203.0.113.10" };
+    const ip2Headers = { ...authHeaders, "CF-Connecting-IP": "198.51.100.20" };
+
+    // 1st cold dandan miss from IP 1 (cacheable GET) -> 200 MISS
     const r1 = await mfRateLimited.dispatchFetch(
       "https://gw.example.com/dandan/api/v2/bangumi/3001",
-      { headers: authHeaders },
+      { headers: ip1Headers },
     );
     expect(r1.status).toBe(200);
     expect(r1.headers.get("X-Cache")).toBe("MISS");
 
-    // 2nd cold dandan miss (uncached POST /match) -> 200 BYPASS
+    // 2nd cold dandan miss from IP 1 (uncached POST /match) -> 200 BYPASS
     const r2 = await mfRateLimited.dispatchFetch("https://gw.example.com/dandan/api/v2/match", {
       method: "POST",
-      headers: { ...authHeaders, "Content-Type": "application/json" },
+      headers: { ...ip1Headers, "Content-Type": "application/json" },
       body: JSON.stringify({ fileName: "Frieren - 01.mkv" }),
     });
     expect(r2.status).toBe(200);
 
-    // 3rd cold dandan miss -> 429 gateway_rate_limited, Retry-After: 5, zero extra upstream hit!
+    // 3rd cold dandan miss from IP 1 -> 429 gateway_rate_limited, Retry-After: 5, zero extra upstream hit!
     const r3 = await mfRateLimited.dispatchFetch("https://gw.example.com/dandan/api/v2/match", {
       method: "POST",
-      headers: { ...authHeaders, "Content-Type": "application/json" },
+      headers: { ...ip1Headers, "Content-Type": "application/json" },
       body: JSON.stringify({ fileName: "Frieren - 02.mkv" }),
     });
     expect(r3.status).toBe(429);
@@ -746,44 +749,66 @@ describe("Real workerd (Miniflare 5) runtime integration suite", () => {
     });
     expect(counter.hits["POST /api/v2/match"]).toBe(1);
 
-    // Cached dandan HIT still succeeds while dandan bucket is exhausted
+    // Same API key from a DIFFERENT CF-Connecting-IP (IP 2) has its own isolated bucket under default RATE_LIMIT_SCOPE="ip"
+    const rIp2 = await mfRateLimited.dispatchFetch("https://gw.example.com/dandan/api/v2/match", {
+      method: "POST",
+      headers: { ...ip2Headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: "Frieren - 02.mkv" }),
+    });
+    expect(rIp2.status).toBe(200);
+    expect(counter.hits["POST /api/v2/match"]).toBe(2);
+
+    // IP 1 stays rate-limited (429) while IP 2 succeeded
+    const rIp1StillLimited = await mfRateLimited.dispatchFetch(
+      "https://gw.example.com/dandan/api/v2/match",
+      {
+        method: "POST",
+        headers: { ...ip1Headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName: "Frieren - 03.mkv" }),
+      },
+    );
+    expect(rIp1StillLimited.status).toBe(429);
+    expect(counter.hits["POST /api/v2/match"]).toBe(2);
+
+    // Cached dandan HIT from IP 1 still succeeds while IP 1's dandan bucket is exhausted
     const rHit = await mfRateLimited.dispatchFetch(
       "https://gw.example.com/dandan/api/v2/bangumi/3001",
-      { headers: authHeaders },
+      { headers: ip1Headers },
     );
     expect(rHit.status).toBe(200);
     expect(rHit.headers.get("X-Cache")).toBe("HIT");
     expect(counter.hits["GET /api/v2/bangumi/3001"]).toBe(1);
 
-    // Independent bgm bucket still returns 200
+    // Independent bgm bucket from IP 1 still returns 200
     const rBgm = await mfRateLimited.dispatchFetch(
       "https://gw.example.com/bgm/v0/subjects/3001",
-      { headers: authHeaders },
+      { headers: ip1Headers },
     );
     expect(rBgm.status).toBe(200);
     expect(rBgm.headers.get("X-Cache")).toBe("MISS");
 
-    // Excluded /bgm/lain/* cold miss still returns 200
+    // Excluded /bgm/lain/* cold miss from IP 1 still returns 200
     const rLain = await mfRateLimited.dispatchFetch(
       "https://gw.example.com/bgm/lain/img/smiles/tv/01.gif",
-      { headers: authHeaders },
+      { headers: ip1Headers },
     );
     expect(rLain.status).toBe(200);
     expect(rLain.headers.get("X-Cache")).toBe("MISS");
 
-    // Second client key has its own isolated dandan bucket
+    // Second client key from IP 1 has its own isolated dandan bucket
     const rKey2 = await mfRateLimited.dispatchFetch(
       "https://gw.example.com/dandan/api/v2/match",
       {
         method: "POST",
         headers: {
           Authorization: "Bearer workerd-test-key-2",
+          "CF-Connecting-IP": "203.0.113.10",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ fileName: "Frieren - 02.mkv" }),
       },
     );
     expect(rKey2.status).toBe(200);
-    expect(counter.hits["POST /api/v2/match"]).toBe(2);
+    expect(counter.hits["POST /api/v2/match"]).toBe(3);
   });
 });

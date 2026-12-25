@@ -246,6 +246,7 @@ function validateMatchPayload(
 }
 
 async function forwardSignedDandanRequest(params: {
+  request: Request;
   method: "GET" | "POST";
   upstreamPath: string;
   normalizedQuery: string;
@@ -258,6 +259,7 @@ async function forwardSignedDandanRequest(params: {
   keyId: string;
 }): Promise<Response> {
   const {
+    request,
     method,
     upstreamPath,
     normalizedQuery,
@@ -279,7 +281,7 @@ async function forwardSignedDandanRequest(params: {
     if (cached) return cached;
   }
 
-  const rateLimited = await enforceUpstreamRateLimit(config, "dandan", keyId);
+  const rateLimited = await enforceUpstreamRateLimit(request, config, "dandan", keyId);
   if (rateLimited) return rateLimited;
 
   const timestamp = Math.floor(Date.now() / 1000);
@@ -519,6 +521,7 @@ export async function handleDandanplay(
       bodyText: JSON.stringify(validated.payload),
       cacheTtlSeconds: 0,
       maxInspectBytes: 0,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -572,6 +575,7 @@ export async function handleDandanplay(
       normalizedQuery: q.toString(),
       cacheTtlSeconds: effectiveCacheTtl,
       maxInspectBytes: MAX_COMMENT_INSPECT_BYTES,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -613,6 +617,7 @@ export async function handleDandanplay(
       normalizedQuery: q.toString(),
       cacheTtlSeconds: config.cacheTtl.dandanSearch,
       maxInspectBytes: MAX_META_INSPECT_BYTES,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -669,6 +674,7 @@ export async function handleDandanplay(
       normalizedQuery: q.toString(),
       cacheTtlSeconds: config.cacheTtl.dandanMeta,
       maxInspectBytes: MAX_META_INSPECT_BYTES,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -700,6 +706,7 @@ export async function handleDandanplay(
       normalizedQuery: q.toString(),
       cacheTtlSeconds: config.cacheTtl.dandanMeta,
       maxInspectBytes: MAX_META_INSPECT_BYTES,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -726,6 +733,7 @@ export async function handleDandanplay(
       normalizedQuery: "",
       cacheTtlSeconds: config.cacheTtl.dandanMeta,
       maxInspectBytes: MAX_META_INSPECT_BYTES,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -752,6 +760,7 @@ export async function handleDandanplay(
       normalizedQuery: "",
       cacheTtlSeconds: config.cacheTtl.dandanMeta,
       maxInspectBytes: MAX_META_INSPECT_BYTES,
+      request,
       requestUrl: url,
       config,
       ctx,

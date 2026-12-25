@@ -647,4 +647,74 @@ describe("Security guards & multi-key authentication", () => {
     expect(warnLog).not.toContain("desktop-key-alpha");
     expect(warnLog).not.toContain(keyId);
   });
+
+  it("lazily hashes CF-Connecting-IP only on cache MISS when UPSTREAM_RATE_LIMITER is bound", async () => {
+    installMockEdgeCache();
+    fetchSpy.mockImplementation(async () =>
+      new Response(JSON.stringify({ id: 400602 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const limiter: RateLimit = {
+      async limit() {
+        return { success: true };
+      },
+    };
+    const env = createTestEnv({
+      GATEWAY_API_KEYS: "desktop-key-alpha,android-key-beta",
+      UPSTREAM_RATE_LIMITER: limiter,
+    });
+    const digestSpy = vi.spyOn(crypto.subtle, "digest");
+
+    // 1. Validation error (400) -> 1 client key + 2 configured keys = 3 digests (ZERO IP hash)
+    digestSpy.mockClear();
+    const rBad = await worker.fetch(
+      new Request("https://gw.example.com/bgm/v0/subjects/not-an-id", {
+        headers: {
+          Authorization: "Bearer desktop-key-alpha",
+          "CF-Connecting-IP": "203.0.113.55",
+        },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(rBad.status).toBe(400);
+    expect(digestSpy).toHaveBeenCalledTimes(3);
+
+    // 2. Cold cache MISS -> 3 auth digests + 1 lazy IP hash = 4 digests
+    digestSpy.mockClear();
+    const ctxMiss = createMockCtx();
+    const rMiss = await worker.fetch(
+      new Request("https://gw.example.com/bgm/v0/subjects/400602", {
+        headers: {
+          Authorization: "Bearer desktop-key-alpha",
+          "CF-Connecting-IP": "203.0.113.55",
+        },
+      }),
+      env,
+      ctxMiss,
+    );
+    await ctxMiss.flush();
+    expect(rMiss.status).toBe(200);
+    expect(rMiss.headers.get("X-Cache")).toBe("MISS");
+    expect(digestSpy).toHaveBeenCalledTimes(4);
+
+    // 3. Warm cache HIT -> 3 auth digests ONLY (ZERO IP hash!)
+    digestSpy.mockClear();
+    const rHit = await worker.fetch(
+      new Request("https://gw.example.com/bgm/v0/subjects/400602", {
+        headers: {
+          Authorization: "Bearer desktop-key-alpha",
+          "CF-Connecting-IP": "203.0.113.55",
+        },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(rHit.status).toBe(200);
+    expect(rHit.headers.get("X-Cache")).toBe("HIT");
+    expect(digestSpy).toHaveBeenCalledTimes(3);
+  });
 });

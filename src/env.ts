@@ -82,7 +82,7 @@ export interface ResolvedConfig {
   upstreamRateLimiter?: RateLimit;
 }
 
-const DEFAULT_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/mpvhub)";
+const DEFAULT_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/cfdanban)";
 const MAX_CACHE_TTL_SECONDS = 30 * 24 * 3600; // 30 days
 
 /**

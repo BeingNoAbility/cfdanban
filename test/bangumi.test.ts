@@ -485,29 +485,64 @@ describe("Bangumi v0 & Next p1 official mirror", () => {
       "upstream_client_error",
     );
 
-    // Payload > 2 MiB in rewrite mode falls back to unrewritten passthrough (no OOM / 10 ms CPU blowup)
+    // Payload > 2 MiB in rewrite mode (both chunked and declared Content-Length) falls back to
+    // unrewritten passthrough with X-Cache: BYPASS and is NEVER cached under `-rw-`.
     const over2MiB = JSON.stringify({
       avatar: "https://lain.bgm.tv/img/no_icon.jpg",
       pad: "a".repeat(2 * 1024 * 1024 + 1024),
     });
+    const over2MiBBytes = new TextEncoder().encode(over2MiB);
+    const rwEnv = createTestEnv({
+      ENABLE_LAIN_PROXY: "true",
+      REWRITE_BGM_IMAGE_URLS: "true",
+    });
+
+    cache.clear();
     fetchSpy.mockResolvedValueOnce(
       new Response(over2MiB, {
         status: 200,
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const ctxLarge = createMockCtx();
-    const resLarge = await worker.fetch(
+    const ctxLargeChunked = createMockCtx();
+    const resLargeChunked = await worker.fetch(
       new Request("https://gw.example.com/bgm/p1/episodes/1670641/comments", {
         headers: { Authorization: "Bearer desktop-key-alpha" },
       }),
-      env,
-      ctxLarge,
+      rwEnv,
+      ctxLargeChunked,
     );
-    expect(resLarge.status).toBe(200);
-    const largeParsed = (await resLarge.json()) as { avatar: string };
-    await ctxLarge.flush();
-    expect(largeParsed.avatar).toBe("https://lain.bgm.tv/img/no_icon.jpg");
+    expect(resLargeChunked.status).toBe(200);
+    expect(resLargeChunked.headers.get("X-Cache")).toBe("BYPASS");
+    const largeChunkedParsed = (await resLargeChunked.json()) as { avatar: string };
+    await ctxLargeChunked.flush();
+    expect(largeChunkedParsed.avatar).toBe("https://lain.bgm.tv/img/no_icon.jpg");
+    expect(cache.size()).toBe(0);
+
+    // Same > 2 MiB guard when upstream declares Content-Length > 2 MiB (<= 8 MiB)
+    fetchSpy.mockResolvedValueOnce(
+      new Response(over2MiBBytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(over2MiBBytes.byteLength),
+        },
+      }),
+    );
+    const ctxLargeDeclared = createMockCtx();
+    const resLargeDeclared = await worker.fetch(
+      new Request("https://gw.example.com/bgm/p1/episodes/1670642/comments", {
+        headers: { Authorization: "Bearer desktop-key-alpha" },
+      }),
+      rwEnv,
+      ctxLargeDeclared,
+    );
+    expect(resLargeDeclared.status).toBe(200);
+    expect(resLargeDeclared.headers.get("X-Cache")).toBe("BYPASS");
+    const largeDeclaredParsed = (await resLargeDeclared.json()) as { avatar: string };
+    await ctxLargeDeclared.flush();
+    expect(largeDeclaredParsed.avatar).toBe("https://lain.bgm.tv/img/no_icon.jpg");
+    expect(cache.size()).toBe(0);
   });
 
   it("blocks private/account/write Bangumi endpoints and oversized search bodies", async () => {

@@ -15,7 +15,7 @@ describe("Environment configuration parsing & clamping", () => {
     expect(cfg.rewriteBgmImageUrls).toBe(false);
     expect(cfg.allowPublicHealth).toBe(false);
     expect(cfg.rateLimitScope).toBe("ip");
-    expect(cfg.upstreamUserAgent).toContain("https://github.com/BeingNoAbility/mpvhub");
+    expect(cfg.upstreamUserAgent).toContain("https://github.com/BeingNoAbility/cfdanban");
     expect(cfg.dandanHost).toBe("");
     expect(cfg.bgmHost).toBe("");
     expect(cfg.lainHost).toBe("");

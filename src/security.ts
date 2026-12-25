@@ -222,14 +222,17 @@ export async function resolveRateLimitSubject(
 /**
  * Optional upstream cache-MISS rate limiter backed by Cloudflare Workers `[[ratelimits]]`.
  * - Clean no-op when `UPSTREAM_RATE_LIMITER` is unbound.
- * - Uses `${bucket}:${rateLimitSubject}` (never raw API keys or raw IPs) and invokes `.limit()` as an RPC method.
+ * - Lazily resolves `${bucket}:${rateLimitSubject}` (hashing `CF-Connecting-IP` only on actual
+ *   cache MISSes when the binding is present; never passes raw API keys or raw IPs) and invokes
+ *   `.limit()` strictly as an RPC method.
  * - Returns `429` with fixed `Retry-After: 5` (< 15s client severe circuit-breaker threshold).
  * - Fails open with a sanitized warning if the binding throws.
  */
 export async function enforceUpstreamRateLimit(
+  request: Request,
   config: ResolvedConfig,
   bucket: RateLimitBucket,
-  rateLimitSubject: string,
+  keyId: string,
 ): Promise<Response | null> {
   const limiter = config.upstreamRateLimiter;
   if (!limiter || typeof limiter.limit !== "function") {
@@ -237,6 +240,7 @@ export async function enforceUpstreamRateLimit(
   }
 
   try {
+    const rateLimitSubject = await resolveRateLimitSubject(request, config, keyId);
     // Invoke strictly as a method on the RPC binding (never destructure `limit`).
     const outcome = await limiter.limit({ key: `${bucket}:${rateLimitSubject}` });
     if (!outcome?.success) {

@@ -6,7 +6,6 @@ import { handleLainImage } from "./lain.ts";
 import {
   authenticateRequest,
   blockBrowserRequests,
-  resolveRateLimitSubject,
   type CustomTokenVerifier,
 } from "./security.ts";
 
@@ -133,10 +132,7 @@ async function dispatchRoute(
       }
       return emptyOk(204);
     }
-    const rlSubject = config.upstreamRateLimiter
-      ? await resolveRateLimitSubject(request, config, auth.keyId)
-      : auth.keyId;
-    return handleDandanplay(request, target.subpath, url, config, ctx, rlSubject);
+    return handleDandanplay(request, target.subpath, url, config, ctx, auth.keyId);
   }
 
   if (target.kind === "bgm") {
@@ -146,10 +142,7 @@ async function dispatchRoute(
     ) {
       return emptyOk(204);
     }
-    const rlSubject = config.upstreamRateLimiter
-      ? await resolveRateLimitSubject(request, config, auth.keyId)
-      : auth.keyId;
-    return handleBangumi(request, target.subpath, url, config, ctx, rlSubject);
+    return handleBangumi(request, target.subpath, url, config, ctx, auth.keyId);
   }
 
   return handleLainImage(request, target.relativePath, url, config, ctx);

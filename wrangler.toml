@@ -33,7 +33,7 @@ enabled = true
 
 [vars]
 # Honest User-Agent sent to upstream DanDanPlay & Bangumi APIs (required by Bangumi).
-UPSTREAM_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/mpvhub)"
+UPSTREAM_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/cfdanban)"
 
 # Upstream origins (HTTPS required; http:// is permitted only for local loopback testing).
 DANDAN_UPSTREAM_ORIGIN = "https://api.dandanplay.net"

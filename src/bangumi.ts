@@ -424,6 +424,7 @@ export function rewriteLainUrlsInJsonValue(
 }
 
 async function forwardBangumiRequest(params: {
+  request: Request;
   method: "GET" | "POST";
   upstreamOrigin: string;
   upstreamPath: string;
@@ -437,6 +438,7 @@ async function forwardBangumiRequest(params: {
   keyId: string;
 }): Promise<Response> {
   const {
+    request,
     method,
     upstreamOrigin,
     upstreamPath,
@@ -476,7 +478,7 @@ async function forwardBangumiRequest(params: {
     if (cached) return cached;
   }
 
-  const rateLimited = await enforceUpstreamRateLimit(config, "bgm", keyId);
+  const rateLimited = await enforceUpstreamRateLimit(request, config, "bgm", keyId);
   if (rateLimited) return rateLimited;
 
   const upstreamHeaders = new Headers({
@@ -621,8 +623,11 @@ async function forwardBangumiRequest(params: {
     });
   }
 
+  // When shouldRewriteImages is true and declaredLength > MAX_REWRITE_JSON_BYTES, skip edge caching
+  // so unrewritten payloads are never stored under the `-rw-` rewritten namespace.
   const allowEdgeCache =
     Boolean(cacheKey) &&
+    !shouldRewriteImages &&
     upstreamRes.status === 200 &&
     (declaredLength === null || declaredLength <= MAX_CACHEABLE_JSON_BYTES);
 
@@ -714,6 +719,7 @@ export async function handleBangumi(
       bodyText: canonicalJsonStringify(validated.sanitized),
       cacheNamespace: "bgm-v0",
       cacheTtlSeconds: config.cacheTtl.bgmSearch,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -740,6 +746,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-v0",
       cacheTtlSeconds: config.cacheTtl.bgmSubject,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -769,6 +776,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-v0",
       cacheTtlSeconds: config.cacheTtl.bgmSubject,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -811,6 +819,7 @@ export async function handleBangumi(
       normalizedQuery: q.toString(),
       cacheNamespace: "bgm-v0",
       cacheTtlSeconds: config.cacheTtl.bgmEpisodes,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -837,6 +846,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-v0",
       cacheTtlSeconds: config.cacheTtl.bgmEpisodes,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -870,6 +880,7 @@ export async function handleBangumi(
       bodyText: canonicalJsonStringify(validated.sanitized),
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmSearch,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -896,6 +907,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmSubject,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -938,6 +950,7 @@ export async function handleBangumi(
       normalizedQuery: q.toString(),
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmEpisodes,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -967,6 +980,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmComments,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -999,6 +1013,7 @@ export async function handleBangumi(
       normalizedQuery: pagination.params.toString(),
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmReviews,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -1025,6 +1040,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmReviews,
+      request,
       requestUrl: url,
       config,
       ctx,
@@ -1051,6 +1067,7 @@ export async function handleBangumi(
       normalizedQuery: "",
       cacheNamespace: "bgm-p1",
       cacheTtlSeconds: config.cacheTtl.bgmReviews,
+      request,
       requestUrl: url,
       config,
       ctx,

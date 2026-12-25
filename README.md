@@ -35,7 +35,7 @@
 | `GET /bgm/p1/subjects/:id/reviews` | `next.bgm.tv/p1/subjects/:id/reviews` | 10 分钟 | 条目长评列表（`limit <= 50`） |
 | `GET /bgm/p1/blogs/:id` | `next.bgm.tv/p1/blogs/:id` | 10 分钟 | 日志/长评正文 |
 | `GET /bgm/p1/blogs/:id/comments` | `next.bgm.tv/p1/blogs/:id/comments` | 10 分钟 | 日志/长评回复 |
-| `GET`/`HEAD /bgm/lain/*` | `lain.bgm.tv/*` | 7 天 | 图片反代（白名单路径 + 54 种官方 `img-proxy` 缩放预设、`image/*` 非 SVG、仅放行 `?r=&hd=` 并剥离后回源/缓存、有界缓冲默认 4 MiB / 上限 8 MiB、支持 `If-None-Match`/`If-Modified-Since` 304） |
+| `GET`/`HEAD /bgm/lain/*` | `lain.bgm.tv/*` | 7 天 | 图片反代（默认关闭，需 `ENABLE_LAIN_PROXY = "true"` 开启；白名单路径 + 54 种官方 `img-proxy` 缩放预设、`image/*` 非 SVG、仅放行 `?r=&hd=` 并剥离后回源/缓存、有界缓冲默认 4 MiB / 上限 8 MiB、支持 `If-None-Match`/`If-Modified-Since` 304） |
 
 > **客户端配置方式**：
 > - DanDanPlay Base URL：`https://api.example.com/dandan`
