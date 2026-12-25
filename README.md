@@ -141,25 +141,25 @@ npm run deploy
 ## 免费版防护与配额建议
 
 1. **配置 Cloudflare WAF Custom Rules（免费版含 5 条规则，在进入 Worker 前拦截，消耗 0 次 Worker 配额）**
-   在 Cloudflare Dashboard → **Security → Security rules / WAF → Custom rules** 中，针对**所有绑定的网关主机名**（单域名模式为 `api.example.com`；多子域名模式请同时覆盖 `dandan.example.com`、`bgm.example.com`、`lain.example.com`）添加拦截规则：
+   在 Cloudflare Dashboard → **Security → Security rules / WAF → Custom rules** 中，针对**所有绑定的网关主机名**（单域名模式为 `api.example.com`；多子域名模式请同时覆盖 `dandan.example.com`、`bgm.example.com`、`lain.example.com`）添加拦截规则（下方统一使用 `lower(http.request.headers.names[*])[*]`，因为 Cloudflare 规则引擎在 **HTTP/1.1** 下会保留原始请求头大小写，例如 `Authorization` / `X-API-Key` / `Origin` / `Sec-Fetch-*`；不加 `lower(...)` 会导致经 HTTP/1.1 代理发来的合法鉴权头被误拦 `403`，且可能漏放首字母大写的浏览器头）：
    - **规则 1（阻断浏览器跨域与盗链）**：
      ```text
      (http.host in {"api.example.com" "dandan.example.com" "bgm.example.com" "lain.example.com"})
      and (
        http.request.method eq "OPTIONS"
-       or any(http.request.headers.names[*] eq "origin")
-       or any(http.request.headers.names[*] eq "sec-fetch-mode")
-       or any(http.request.headers.names[*] eq "sec-fetch-site")
-       or any(http.request.headers.names[*] eq "sec-fetch-dest")
-       or any(http.request.headers.names[*] eq "sec-fetch-user")
+       or any(lower(http.request.headers.names[*])[*] eq "origin")
+       or any(lower(http.request.headers.names[*])[*] eq "sec-fetch-mode")
+       or any(lower(http.request.headers.names[*])[*] eq "sec-fetch-site")
+       or any(lower(http.request.headers.names[*])[*] eq "sec-fetch-dest")
+       or any(lower(http.request.headers.names[*])[*] eq "sec-fetch-user")
      )
      ```
      动作：`Block`
    - **规则 2（阻断无鉴权头的扫描流量，保护 10 万次/天免费配额）**：
      ```text
      (http.host in {"api.example.com" "dandan.example.com" "bgm.example.com" "lain.example.com"})
-     and not any(http.request.headers.names[*] eq "authorization")
-     and not any(http.request.headers.names[*] eq "x-api-key")
+     and not any(lower(http.request.headers.names[*])[*] eq "authorization")
+     and not any(lower(http.request.headers.names[*])[*] eq "x-api-key")
      ```
      动作：`Block`
      > **重要提示**：如果你将 `ALLOW_PUBLIC_HEALTH = "true"` 用于外部无鉴权健康探针，请在规则 2 中增加 `and not (http.request.uri.path in {"/health" "/health/"})` 豁免 `/health`。
