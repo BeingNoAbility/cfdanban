@@ -105,7 +105,7 @@ curl -s -X POST \
 ## 生产部署指南
 
 ### 1. 绑定自定义域名与关闭预览入口
-由于 `*.workers.dev` 在国内通常无法直连，且预览链接会绕过自定义域名的 WAF 规则，请将自己的域名托管到 Cloudflare，在 [wrangler.toml](./wrangler.toml) 中取消注释并填入 `routes`（`custom_domain = true`），同时保持：
+由于 `*.workers.dev` 在国内通常无法直连，且预览链接会绕过自定义域名的 WAF 规则，请将自己的域名托管到 Cloudflare，在 [wrangler.toml](./wrangler.toml)（或复制为已 gitignore 的本地配置 `wrangler.local.toml`，通过 `npx wrangler deploy --config wrangler.local.toml` 部署以避免在公开仓库中暴露个人域名）中取消注释并填入 `routes`（`custom_domain = true`），同时保持：
 - `workers_dev = false`
 - `preview_urls = false`
 - `[observability] enabled = true`（仅记录脱敏后的错误摘要，绝不打印密钥或请求头）
@@ -163,9 +163,13 @@ npm run deploy
      ```
      动作：`Block`
      > **重要提示**：如果你将 `ALLOW_PUBLIC_HEALTH = "true"` 用于外部无鉴权健康探针，请在规则 2 中增加 `and not (http.request.uri.path in {"/health" "/health/"})` 豁免 `/health`。
-2. **配置 Cloudflare WAF Rate Limiting（免费版自带，覆盖所有已绑定主机名）**
-   在 Cloudflare Dashboard → **Security → WAF → Rate limiting rules** 添加按 IP 限速规则：
-   - 匹配条件：`Hostname is in {"api.example.com", "dandan.example.com", "bgm.example.com", "lain.example.com"}`（按实际绑定主机名填写，切勿漏掉子域名）
+2. **配置 Cloudflare WAF Rate Limiting（免费版含 1 条规则，按 `URI Path` 匹配）**
+   在 Cloudflare Dashboard → **Security → WAF → Rate limiting rules** 添加按 IP 限速规则（注意：Cloudflare **免费版** Rate Limiting Rules **不支持 `http.host` / `Hostname`**，仅支持 `URI Path` 与 `Verified Bot`，而上方的 **WAF Custom Rules** 在免费版支持 `http.host`；如需在限速规则中使用 `http.host` 需 Pro 及以上套餐）：
+   - 匹配条件（单域名默认模式，可视化构建器选择 `URI Path` `starts with` `/dandan/` `OR` `URI Path` `starts with` `/bgm/`）：
+     ```text
+     starts_with(http.request.uri.path, "/dandan/") or starts_with(http.request.uri.path, "/bgm/")
+     ```
+     （若使用免费版多子域名模式，可改为匹配 `starts_with(http.request.uri.path, "/api/v2/") or starts_with(http.request.uri.path, "/v0/") or starts_with(http.request.uri.path, "/p1/")`）
    - 阈值建议：`60 requests / 10 seconds`（或按你的用户体量调整，例如 `30 requests / 10 seconds`）
    - 动作：`Block`（返回 `429`）
 3. **可选：Workers `[[ratelimits]]` 绑定 `UPSTREAM_RATE_LIMITER`（免费版可用，需 `wrangler >= 4.36.0`，未绑定时自动零开销跳过）**

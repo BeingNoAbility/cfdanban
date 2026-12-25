@@ -5,6 +5,7 @@ node_modules/
 .env
 .env.*
 !.dev.vars.example
+wrangler.local.toml
 dist/
 coverage/
 *.log
