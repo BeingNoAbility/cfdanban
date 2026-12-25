@@ -1,0 +1,75 @@
+name = "cfdanban"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = true
+
+# Bind your own custom domain(s) here after adding the domain to Cloudflare DNS:
+# Single-domain path-prefix mode (recommended):
+# routes = [
+#   { pattern = "api.example.com", custom_domain = true }
+# ]
+#
+# Optional multi-subdomain mode (can coexist with path-prefix mode):
+# routes = [
+#   { pattern = "dandan.example.com", custom_domain = true },
+#   { pattern = "bgm.example.com", custom_domain = true },
+#   { pattern = "lain.example.com", custom_domain = true }
+# ]
+#
+# Optional Free-plan Workers Rate Limiting binding (requires wrangler >= 4.36.0; no-op when unbound).
+# Gates ONLY upstream-bound API cache MISSes (uncached POST /api/v2/match & cold DanDanPlay/Bangumi misses)
+# per key SHA-256 prefix across `dandan` / `bgm` buckets (excludes cache HITs, /health, probes, and /bgm/lain/*);
+# returns 429 + Retry-After: 5 on limit, fails open on binding errors, per-colo approximate:
+# [[ratelimits]]
+# name = "UPSTREAM_RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 30, period = 60 }
+
+[vars]
+# Honest User-Agent sent to upstream DanDanPlay & Bangumi APIs (required by Bangumi).
+UPSTREAM_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/cfdanban)"
+
+# Upstream origins (HTTPS required; http:// is permitted only for local loopback testing).
+DANDAN_UPSTREAM_ORIGIN = "https://api.dandanplay.net"
+BGM_V0_UPSTREAM_ORIGIN = "https://api.bgm.tv"
+BGM_P1_UPSTREAM_ORIGIN = "https://next.bgm.tv"
+BGM_LAIN_UPSTREAM_ORIGIN = "https://lain.bgm.tv"
+
+# Feature toggles (Option A defaults: faithful official JSON passthrough + optional image proxy).
+ENABLE_LAIN_PROXY = "true"
+REWRITE_BGM_IMAGE_URLS = "false"
+ALLOW_PUBLIC_HEALTH = "false"
+
+# Optional subdomain routing (leave empty to use single-domain path prefixes /dandan, /bgm, /bgm/lain).
+DANDAN_HOST = ""
+BGM_HOST = ""
+LAIN_HOST = ""
+
+# Optional canonical same-zone HTTPS origin for synthetic Cache API keys (e.g. "https://api.example.com").
+# Leave empty to derive automatically from the configured primary host or incoming HTTPS hostname.
+CACHE_ORIGIN = ""
+
+# Timeouts & limits (MAX_IMAGE_BYTES defaults to 4 MiB and is clamped to [64 KiB, 8 MiB]).
+UPSTREAM_TIMEOUT_MS = "10000"
+MAX_IMAGE_BYTES = "4194304"
+
+# Edge Cache API TTLs in seconds (set to "0" to disable caching for a category).
+CACHE_VERSION = "v1"
+CACHE_TTL_DANDAN_COMMENT = "21600"
+CACHE_TTL_DANDAN_SEARCH = "3600"
+CACHE_TTL_DANDAN_META = "21600"
+CACHE_TTL_BGM_SUBJECT = "43200"
+CACHE_TTL_BGM_EPISODES = "3600"
+CACHE_TTL_BGM_SEARCH = "1800"
+CACHE_TTL_BGM_COMMENTS = "300"
+CACHE_TTL_BGM_REVIEWS = "600"
+CACHE_TTL_BGM_IMAGE = "604800"
+
+# Required Secrets (NEVER put these in wrangler.toml — set via `wrangler secret put` or `.dev.vars`):
+# - GATEWAY_API_KEYS   (comma-separated client gateway keys, supports multi-key & zero-downtime rotation)
+# - DANDAN_APP_ID      (official DanDanPlay AppId)
+# - DANDAN_APP_SECRET  (official DanDanPlay AppSecret)

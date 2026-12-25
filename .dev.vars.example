@@ -1,0 +1,10 @@
+# Copy to `.dev.vars` for local `wrangler dev` testing (`.dev.vars` is gitignored).
+# For production, ALWAYS set these with `wrangler secret put <NAME>`.
+
+# Comma-separated gateway keys (e.g., separate keys for desktop & Android, or old+new during rotation).
+# Generate strong keys with: openssl rand -hex 24
+GATEWAY_API_KEYS="replace_with_desktop_key,replace_with_android_key"
+
+# Official DanDanPlay OpenAPI v2 credentials (never embedded in clients).
+DANDAN_APP_ID="your_dandanplay_app_id"
+DANDAN_APP_SECRET="your_dandanplay_app_secret"

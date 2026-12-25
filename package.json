@@ -1,0 +1,22 @@
+{
+  "name": "cfdanban",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Workers unified read-only API gateway for DanDanPlay v2 and Bangumi (v0 / Next p1 / lain)",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:dry-run": "wrangler deploy --dry-run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.workerd.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run test && npm run deploy:dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250401.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1",
+    "wrangler": "^4.36.0"
+  }
+}
