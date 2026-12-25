@@ -16,6 +16,19 @@ export interface JsonErrorOptions {
   headers?: Record<string, string>;
 }
 
+export type UpstreamServiceName = "dandan" | "bgm" | "lain";
+
+/**
+ * Emits a strictly sanitized upstream warning without keys, IPs, URLs, queries, or response bodies.
+ */
+export function logUpstreamWarn(
+  service: UpstreamServiceName,
+  status: number,
+  code: string,
+): void {
+  console.warn("[cfdanban] upstream issue", { service, status, code });
+}
+
 export function sanitizeErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     const msg = err.message.replace(/[\r\n]+/g, " ").slice(0, 160);
@@ -271,7 +284,12 @@ export interface UpstreamFetchSuccess {
 
 export type UpstreamFetchResult =
   | UpstreamFetchSuccess
-  | { ok: false; response: Response };
+  | {
+      ok: false;
+      response: Response;
+      status: number;
+      code: "upstream_timeout" | "upstream_unreachable";
+    };
 
 /**
  * Fetches an upstream URL while keeping the `AbortController` deadline active until the
@@ -318,11 +336,15 @@ export async function fetchWithTimeout(
     if (isAbort) {
       return {
         ok: false,
+        status: 504,
+        code: "upstream_timeout",
         response: jsonError(504, "upstream_timeout", "Upstream request timed out"),
       };
     }
     return {
       ok: false,
+      status: 502,
+      code: "upstream_unreachable",
       response: jsonError(502, "upstream_unreachable", "Failed to reach upstream service"),
     };
   }

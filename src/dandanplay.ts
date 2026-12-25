@@ -10,6 +10,7 @@ import {
   fetchWithTimeout,
   isStrictJsonContentType,
   jsonError,
+  logUpstreamWarn,
   MAX_CACHEABLE_JSON_BYTES,
   parseBooleanParam,
   parseDeclaredContentLength,
@@ -313,18 +314,37 @@ async function forwardSignedDandanRequest(params: {
     },
     config.upstreamTimeoutMs,
   );
-  if (!fetched.ok) return fetched.response;
+  if (!fetched.ok) {
+    logUpstreamWarn("dandan", fetched.status, fetched.code);
+    return fetched.response;
+  }
 
   const upstreamRes = fetched.response;
   if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
     fetched.clearTimeout();
     await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("dandan", upstreamRes.status, "upstream_redirect_blocked");
     return jsonError(502, "upstream_redirect_blocked", "Upstream returned an unexpected redirect");
+  }
+
+  if (upstreamRes.status === 401) {
+    fetched.clearTimeout();
+    await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("dandan", 401, "upstream_auth_failed");
+    return jsonError(502, "upstream_auth_failed", "Upstream authentication failed");
+  }
+
+  if (upstreamRes.status === 403) {
+    fetched.clearTimeout();
+    await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("dandan", 403, "upstream_forbidden");
+    return jsonError(502, "upstream_forbidden", "Upstream rejected gateway request");
   }
 
   const isJson = isStrictJsonContentType(upstreamRes.headers.get("Content-Type"));
 
   if (upstreamRes.status === 429) {
+    logUpstreamWarn("dandan", 429, "upstream_rate_limited");
     const retryAfter = parseRetryAfterSeconds(upstreamRes.headers.get("Retry-After")) ?? 5;
     if (!isJson) {
       fetched.clearTimeout();
@@ -334,6 +354,7 @@ async function forwardSignedDandanRequest(params: {
       });
     }
   } else if (upstreamRes.status >= 500) {
+    logUpstreamWarn("dandan", upstreamRes.status, "upstream_error");
     if (!isJson) {
       fetched.clearTimeout();
       await upstreamRes.body?.cancel().catch(() => {});
@@ -347,6 +368,7 @@ async function forwardSignedDandanRequest(params: {
     if (!isJson) {
       fetched.clearTimeout();
       await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("dandan", upstreamRes.status, "upstream_client_error");
       return jsonError(
         upstreamRes.status,
         "upstream_client_error",
@@ -356,6 +378,7 @@ async function forwardSignedDandanRequest(params: {
   } else if (!isJson) {
     fetched.clearTimeout();
     await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("dandan", upstreamRes.status, "upstream_invalid_content_type");
     return jsonError(
       502,
       "upstream_invalid_content_type",
@@ -383,10 +406,12 @@ async function forwardSignedDandanRequest(params: {
 
     if (peekResult.status === "timeout") {
       fetched.clearTimeout();
+      logUpstreamWarn("dandan", 504, "upstream_timeout");
       return jsonError(504, "upstream_timeout", "Upstream request timed out");
     }
     if (peekResult.status === "error") {
       fetched.clearTimeout();
+      logUpstreamWarn("dandan", 502, "upstream_read_error");
       return jsonError(502, "upstream_read_error", "Failed to read upstream DanDanPlay response");
     }
 
@@ -399,6 +424,7 @@ async function forwardSignedDandanRequest(params: {
         );
         parsed = JSON.parse(text);
       } catch {
+        logUpstreamWarn("dandan", 502, "upstream_invalid_json");
         return jsonError(
           502,
           "upstream_invalid_json",

@@ -582,4 +582,111 @@ describe("Bangumi v0 & Next p1 official mirror", () => {
     expect(hugeSearch.status).toBe(413);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("rewrites uppercase/mixed-case LAIN.BGM.TV standalone & BBCode URLs without allocating lowercase copies", async () => {
+    const rawUpperPayload = JSON.stringify([
+      {
+        id: 1,
+        content: "look [img]https://LAIN.BGM.TV/pic/photo/l/a/b.jpg[/img] ok",
+        user: {
+          avatar: {
+            small: "HTTPS://LAIN.BGM.TV/pic/user/s/icon.jpg?r=123&hd=1",
+            medium: "//Lain.Bgm.Tv/img/no_icon.jpg",
+          },
+        },
+      },
+    ]);
+
+    const directRewritten = rewriteLainUrlsInJsonText(
+      rawUpperPayload,
+      "https://gw.example.com/bgm/lain",
+    );
+    expect(directRewritten).not.toBeNull();
+    expect(JSON.parse(directRewritten!)).toEqual([
+      {
+        id: 1,
+        content: "look [img]https://gw.example.com/bgm/lain/pic/photo/l/a/b.jpg[/img] ok",
+        user: {
+          avatar: {
+            small: "https://gw.example.com/bgm/lain/pic/user/s/icon.jpg",
+            medium: "https://gw.example.com/bgm/lain/img/no_icon.jpg",
+          },
+        },
+      },
+    ]);
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(rawUpperPayload, {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const res = await worker.fetch(
+      new Request("https://gw.example.com/bgm/p1/episodes/1670640/comments", {
+        headers: { Authorization: "Bearer desktop-key-alpha" },
+      }),
+      createTestEnv({ ENABLE_LAIN_PROXY: "true", REWRITE_BGM_IMAGE_URLS: "true" }),
+      createMockCtx(),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(JSON.parse(directRewritten!));
+  });
+
+  it("maps upstream Bangumi 401/403 to 502 while preserving 400/404/422", async () => {
+    const env = createTestEnv();
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ title: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const r401 = await worker.fetch(
+      new Request("https://gw.example.com/bgm/v0/subjects/400602", {
+        headers: { Authorization: "Bearer desktop-key-alpha" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r401.status).toBe(502);
+    expect(((await r401.json()) as { error: { code: string } }).error.code).toBe(
+      "upstream_auth_failed",
+    );
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response("<html>CF WAF 403</html>", {
+        status: 403,
+        headers: { "Content-Type": "text/html" },
+      }),
+    );
+    const r403 = await worker.fetch(
+      new Request("https://gw.example.com/bgm/v0/subjects/400602", {
+        headers: { Authorization: "Bearer desktop-key-alpha" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r403.status).toBe(502);
+    expect(((await r403.json()) as { error: { code: string } }).error.code).toBe(
+      "upstream_forbidden",
+    );
+
+    for (const status of [400, 404, 422]) {
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ title: `status-${status}` }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const res = await worker.fetch(
+        new Request("https://gw.example.com/bgm/v0/subjects/400602", {
+          headers: { Authorization: "Bearer desktop-key-alpha" },
+        }),
+        env,
+        createMockCtx(),
+      );
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ title: `status-${status}` });
+    }
+  });
 });

@@ -2,7 +2,10 @@ import type { ResolvedConfig } from "./env.ts";
 import { jsonError, sanitizeErrorMessage } from "./http.ts";
 
 const MAX_API_KEY_BYTES = 512;
+const MAX_CACHED_KEY_HASHES = 64;
 const GATEWAY_RATE_LIMIT_RETRY_AFTER_SECONDS = 5;
+
+const candidateKeyHashCache = new Map<string, Uint8Array>();
 
 export type RateLimitBucket = "dandan" | "bgm";
 
@@ -58,6 +61,24 @@ async function sha256Bytes(value: string): Promise<Uint8Array> {
   const encoded = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", encoded);
   return new Uint8Array(digest);
+}
+
+/**
+ * Isolate-level bounded SHA-256 cache for configured `GATEWAY_API_KEYS` so warm requests hash
+ * only the incoming client credential once while still scanning every candidate in constant time.
+ */
+async function getCachedCandidateKeyHash(candidate: string): Promise<Uint8Array> {
+  const cached = candidateKeyHashCache.get(candidate);
+  if (cached) return cached;
+  const hash = await sha256Bytes(candidate);
+  if (candidateKeyHashCache.size >= MAX_CACHED_KEY_HASHES) {
+    const oldest = candidateKeyHashCache.keys().next().value;
+    if (oldest !== undefined) {
+      candidateKeyHashCache.delete(oldest);
+    }
+  }
+  candidateKeyHashCache.set(candidate, hash);
+  return hash;
 }
 
 function bytesToHexPrefix(bytes: Uint8Array, byteCount: number): string {
@@ -169,12 +190,12 @@ export async function authenticateRequest(
     };
   }
 
-  // Hash client credential once, then compare against all configured keys without early return
-  // so key position cannot leak via timing.
+  // Hash client credential once, then compare against all cached candidate hashes without early
+  // return so key position cannot leak via timing.
   const keyHash = new Uint8Array(await crypto.subtle.digest("SHA-256", keyBytes));
   let matched = false;
   for (const candidate of config.gatewayApiKeys) {
-    const candidateHash = await sha256Bytes(candidate);
+    const candidateHash = await getCachedCandidateKeyHash(candidate);
     if (constantTimeBytesEquals(keyHash, candidateHash)) {
       matched = true;
     }

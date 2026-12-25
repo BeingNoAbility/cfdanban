@@ -179,7 +179,7 @@ npm run deploy
    - **客户端友好的限流与容错契约**：超限时返回 `429`、`Retry-After: 5` 与 `{"error":{"code":"gateway_rate_limited","retryAfterSeconds":5}}`（低于客户端 15s 严重熔断阈值，不误触发 5 分钟熔断）；绑定异常时默认 **fail-open** 并记录脱敏 `console.warn`；`period` 仅支持 `10` 或 `60` 秒（单节点近似计数，需与上方边缘 WAF 配合保护 Worker 10 万次/天免费配额）。
 4. **关于 Workers 免费版 10 万次/天配额与图片代理**
    - 即使命中 Worker 内部的 Cache API，**每次进入 Worker 的请求仍计入 10 万次/天配额**（免费版超额会停服，无天价账单风险）。
-   - 因此面向公网共享默认双关图片代理（`ENABLE_LAIN_PROXY = "false"` 且 `REWRITE_BGM_IMAGE_URLS = "false"`）：API 返回原样透传官方 JSON（保留 `lain.bgm.tv`），既防止共享 Key 被刷穿 `/bgm/lain/*` 配额，也避免手机副屏浏览器因 `Sec-Fetch-Dest: image` 触发 `403` 裂图；自建私有实例如需开启图片反代，可将 `ENABLE_LAIN_PROXY` 设为 `"true"` 后重新部署。
+   - 因此面向公网共享默认双关图片代理（`ENABLE_LAIN_PROXY = "false"` 且 `REWRITE_BGM_IMAGE_URLS = "false"`）：API 返回原样透传官方 JSON（保留 `lain.bgm.tv`），既防止共享 Key 被刷穿 `/bgm/lain/*` 配额，也避免手机副屏浏览器因 `Sec-Fetch-Dest: image` 触发 `403` 裂图；自建私有实例如需开启图片反代，可将 `ENABLE_LAIN_PROXY` 设为 `"true"` 后重新部署。**注意：若在共享 Key 场景下开启 `ENABLE_LAIN_PROXY = "true"`，由于 `/bgm/lain/*` 不经过 `UPSTREAM_RATE_LIMITER`，务必同时启用上方的 Cloudflare 边缘 WAF Rate Limiting 规则以防刷爆配额与图片上游。**
    - 若你希望网关统一将 Bangumi JSON 响应里的 `lain.bgm.tv` 头像/封面/BBCode `[img]` 改写为网关地址，可在 `wrangler.toml` 将 `REWRITE_BGM_IMAGE_URLS` 改为 `"true"`（内部采用 ≤ 2 MiB 线性单遍扫描器，超限自动无改写透传，避免突破 Free-Tier 10 ms CPU 上限）。
 5. **预留第二层防刷扩展位**
    [src/security.ts](./src/security.ts) 中的 `authenticateRequest` 已预留 `CustomTokenVerifier` 钩子，后续如遇大规模脚本盗刷，可直接接入 Turnstile 一次性设备激活签发的短期 HMAC/JWT Token，无需改动路由与上游处理器。

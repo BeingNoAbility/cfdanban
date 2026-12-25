@@ -212,7 +212,7 @@ export function resolveConfig(env: Env): ResolvedConfig {
     lainHost: parseHost(env.LAIN_HOST),
     cacheOrigin: parseOrigin(env.CACHE_ORIGIN, ""),
 
-    upstreamTimeoutMs: parseClampedInt(env.UPSTREAM_TIMEOUT_MS, 10_000, 1_000, 30_000),
+    upstreamTimeoutMs: parseClampedInt(env.UPSTREAM_TIMEOUT_MS, 8_000, 1_000, 30_000),
     maxImageBytes: parseClampedInt(env.MAX_IMAGE_BYTES, 4 * 1024 * 1024, 64 * 1024, 8 * 1024 * 1024),
 
     cacheVersion: parseCacheVersion(env.CACHE_VERSION),

@@ -438,4 +438,47 @@ describe("Bangumi lain.bgm.tv strict image proxy", () => {
     expect(res.status).toBe(404);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("maps upstream lain 401/403 to 502 upstream_auth_failed / upstream_forbidden with sanitized logs", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const env = createTestEnv({ ENABLE_LAIN_PROXY: "true" });
+
+    fetchSpy.mockResolvedValueOnce(new Response("unauth", { status: 401 }));
+    const r401 = await worker.fetch(
+      new Request("https://gw.example.com/bgm/lain/img/smiles/tv/01.gif?r=999", {
+        headers: { Authorization: "Bearer desktop-key-alpha" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r401.status).toBe(502);
+    expect(((await r401.json()) as { error: { code: string } }).error.code).toBe(
+      "upstream_auth_failed",
+    );
+
+    fetchSpy.mockResolvedValueOnce(new Response("forbidden", { status: 403 }));
+    const r403 = await worker.fetch(
+      new Request("https://gw.example.com/bgm/lain/img/smiles/tv/01.gif?r=999", {
+        headers: { Authorization: "Bearer desktop-key-alpha" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r403.status).toBe(502);
+    expect(((await r403.json()) as { error: { code: string } }).error.code).toBe(
+      "upstream_forbidden",
+    );
+
+    expect(warnSpy).toHaveBeenCalledWith("[cfdanban] upstream issue", {
+      service: "lain",
+      status: 401,
+      code: "upstream_auth_failed",
+    });
+    expect(warnSpy).toHaveBeenCalledWith("[cfdanban] upstream issue", {
+      service: "lain",
+      status: 403,
+      code: "upstream_forbidden",
+    });
+    warnSpy.mockRestore();
+  });
 });

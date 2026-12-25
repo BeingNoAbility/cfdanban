@@ -9,6 +9,7 @@ import {
   applySecurityHeaders,
   fetchWithTimeout,
   jsonError,
+  logUpstreamWarn,
   parseRetryAfterSeconds,
   readUpstreamBoundedBytes,
 } from "./http.ts";
@@ -175,13 +176,29 @@ export async function handleLainImage(
     },
     config.upstreamTimeoutMs,
   );
-  if (!fetched.ok) return fetched.response;
+  if (!fetched.ok) {
+    logUpstreamWarn("lain", fetched.status, fetched.code);
+    return fetched.response;
+  }
 
   const upstreamRes = fetched.response;
   try {
     if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
       await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("lain", upstreamRes.status, "upstream_redirect_blocked");
       return jsonError(502, "upstream_redirect_blocked", "Image upstream redirect blocked");
+    }
+
+    if (upstreamRes.status === 401) {
+      await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("lain", 401, "upstream_auth_failed");
+      return jsonError(502, "upstream_auth_failed", "Upstream authentication failed");
+    }
+
+    if (upstreamRes.status === 403) {
+      await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("lain", 403, "upstream_forbidden");
+      return jsonError(502, "upstream_forbidden", "Upstream rejected gateway request");
     }
 
     if (upstreamRes.status === 404) {
@@ -192,6 +209,7 @@ export async function handleLainImage(
     if (upstreamRes.status === 429) {
       const retryAfter = parseRetryAfterSeconds(upstreamRes.headers.get("Retry-After")) ?? 5;
       await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("lain", 429, "upstream_rate_limited");
       return jsonError(429, "upstream_rate_limited", "Image upstream rate limited", {
         retryAfterSeconds: retryAfter,
       });
@@ -199,6 +217,7 @@ export async function handleLainImage(
 
     if (upstreamRes.status !== 200) {
       await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("lain", upstreamRes.status, "upstream_error");
       return jsonError(502, "upstream_error", `Image upstream returned HTTP ${upstreamRes.status}`);
     }
 
@@ -208,6 +227,7 @@ export async function handleLainImage(
       .toLowerCase();
     if (!rawContentType || !ALLOWED_IMAGE_CONTENT_TYPES.has(rawContentType)) {
       await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("lain", 502, "invalid_image_mime");
       return jsonError(
         502,
         "invalid_image_mime",
@@ -222,6 +242,7 @@ export async function handleLainImage(
       if (contentLengthHeader) {
         if (!/^\d+$/.test(contentLengthHeader)) {
           await upstreamRes.body?.cancel().catch(() => {});
+          logUpstreamWarn("lain", 502, "invalid_content_length");
           return jsonError(
             502,
             "invalid_content_length",
@@ -231,6 +252,7 @@ export async function handleLainImage(
         const parsedLength = Number.parseInt(contentLengthHeader, 10);
         if (!Number.isSafeInteger(parsedLength) || parsedLength > config.maxImageBytes) {
           await upstreamRes.body?.cancel().catch(() => {});
+          logUpstreamWarn("lain", 502, "image_too_large");
           return jsonError(502, "image_too_large", "Upstream image exceeds maximum allowed size");
         }
         declaredLength = parsedLength;
@@ -269,12 +291,15 @@ export async function handleLainImage(
     );
 
     if (readResult.status === "exceeded") {
+      logUpstreamWarn("lain", 502, "image_too_large");
       return jsonError(502, "image_too_large", "Upstream image exceeds maximum allowed size");
     }
     if (readResult.status === "timeout") {
+      logUpstreamWarn("lain", 504, "upstream_timeout");
       return jsonError(504, "upstream_timeout", "Upstream request timed out");
     }
     if (readResult.status === "error") {
+      logUpstreamWarn("lain", 502, "upstream_read_error");
       return jsonError(502, "upstream_read_error", "Failed to read upstream image body");
     }
 

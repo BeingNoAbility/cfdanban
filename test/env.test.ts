@@ -20,7 +20,7 @@ describe("Environment configuration parsing & clamping", () => {
     expect(cfg.bgmHost).toBe("");
     expect(cfg.lainHost).toBe("");
     expect(cfg.cacheOrigin).toBe("");
-    expect(cfg.upstreamTimeoutMs).toBe(10_000);
+    expect(cfg.upstreamTimeoutMs).toBe(8_000);
     expect(cfg.maxImageBytes).toBe(4 * 1024 * 1024);
     expect(cfg.cacheVersion).toBe("v1");
     expect(cfg.upstreamRateLimiter).toBeUndefined();

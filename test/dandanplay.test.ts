@@ -883,4 +883,87 @@ describe("DanDanPlay v2 signed mirror", () => {
     expect(body.count).toBe(100);
     expect(cache.size()).toBe(1);
   });
+
+  it("maps upstream 401/403 to 502 while preserving 400/404/422, and emits strictly sanitized upstream warnings", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const env = createTestEnv({
+      GATEWAY_API_KEYS: "secret-gateway-token-999",
+      DANDAN_APP_SECRET: "secret-dandan-app-888",
+    });
+
+    // Upstream 401 JSON -> 502 upstream_auth_failed
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: "sensitive-upstream-body-leak" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const r401 = await worker.fetch(
+      new Request("https://gw.example.com/dandan/api/v2/search/anime?keyword=secret_query_word", {
+        headers: { Authorization: "Bearer secret-gateway-token-999" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r401.status).toBe(502);
+    expect(((await r401.json()) as { error: { code: string } }).error.code).toBe(
+      "upstream_auth_failed",
+    );
+
+    // Upstream 403 HTML -> 502 upstream_forbidden
+    fetchSpy.mockResolvedValueOnce(
+      new Response("<html>Forbidden upstream body</html>", {
+        status: 403,
+        headers: { "Content-Type": "text/html" },
+      }),
+    );
+    const r403 = await worker.fetch(
+      new Request("https://gw.example.com/dandan/api/v2/search/anime?keyword=secret_query_word", {
+        headers: { Authorization: "Bearer secret-gateway-token-999" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r403.status).toBe(502);
+    expect(((await r403.json()) as { error: { code: string } }).error.code).toBe(
+      "upstream_forbidden",
+    );
+
+    // Upstream 400 / 404 / 422 JSON stay passed through intact (not mapped to 502)
+    for (const status of [400, 404, 422]) {
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ errorCode: status, errorMessage: "client err" }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      const res = await worker.fetch(
+        new Request("https://gw.example.com/dandan/api/v2/bangumi/17529", {
+          headers: { Authorization: "Bearer secret-gateway-token-999" },
+        }),
+        env,
+        createMockCtx(),
+      );
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ errorCode: status, errorMessage: "client err" });
+    }
+
+    // Verify logged warnings only contain `{ service, status, code }` — zero secrets, queries, or bodies
+    expect(warnSpy).toHaveBeenCalledWith("[cfdanban] upstream issue", {
+      service: "dandan",
+      status: 401,
+      code: "upstream_auth_failed",
+    });
+    expect(warnSpy).toHaveBeenCalledWith("[cfdanban] upstream issue", {
+      service: "dandan",
+      status: 403,
+      code: "upstream_forbidden",
+    });
+    const serialized = JSON.stringify(warnSpy.mock.calls);
+    expect(serialized).not.toContain("secret-gateway-token-999");
+    expect(serialized).not.toContain("secret-dandan-app-888");
+    expect(serialized).not.toContain("secret_query_word");
+    expect(serialized).not.toContain("sensitive-upstream-body-leak");
+    expect(serialized).not.toContain("Forbidden upstream body");
+  });
 });

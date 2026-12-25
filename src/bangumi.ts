@@ -13,6 +13,7 @@ import {
   fetchWithTimeout,
   isStrictJsonContentType,
   jsonError,
+  logUpstreamWarn,
   MAX_CACHEABLE_JSON_BYTES,
   parseDeclaredContentLength,
   parseIntParam,
@@ -286,10 +287,17 @@ function hasValidJsonFraming(rawText: string): boolean {
   return false;
 }
 
+function findNextLainHost(text: string, regex: RegExp, fromIndex: number): number {
+  regex.lastIndex = fromIndex;
+  const match = regex.exec(text);
+  return match ? match.index : -1;
+}
+
 /**
  * Linear single-pass JSON-string-token scanner that rewrites allowlisted `lain.bgm.tv`
  * standalone URLs and inline BBCode `[img]...[/img]` URLs without full AST `JSON.parse`/`stringify`.
- * Returns `null` if an unterminated or invalid JSON string token is encountered.
+ * Uses a zero-copy case-insensitive `/lain\.bgm\.tv/gi` search (`lastIndex`, never allocating
+ * `rawText.toLowerCase()`). Returns `null` if an unterminated or invalid JSON string token is encountered.
  */
 export function rewriteLainUrlsInJsonText(
   rawText: string,
@@ -298,7 +306,8 @@ export function rewriteLainUrlsInJsonText(
   if (!hasValidJsonFraming(rawText)) {
     return null;
   }
-  let nextLain = rawText.indexOf("lain.bgm.tv");
+  const lainHostRe = /lain\.bgm\.tv/gi;
+  let nextLain = findNextLainHost(rawText, lainHostRe, 0);
   if (nextLain === -1) {
     return rawText;
   }
@@ -334,7 +343,7 @@ export function rewriteLainUrlsInJsonText(
     }
 
     if (nextLain !== -1 && nextLain <= i) {
-      nextLain = rawText.indexOf("lain.bgm.tv", i + 1);
+      nextLain = findNextLainHost(rawText, lainHostRe, i + 1);
     }
 
     if (nextLain !== -1 && nextLain < j) {
@@ -376,7 +385,7 @@ export function rewriteLainUrlsInJsonText(
           lastCopyIndex = j + 1;
         }
       }
-      nextLain = rawText.indexOf("lain.bgm.tv", j + 1);
+      nextLain = findNextLainHost(rawText, lainHostRe, j + 1);
     }
 
     i = rawText.indexOf('"', j + 1);
@@ -499,18 +508,37 @@ async function forwardBangumiRequest(params: {
     },
     config.upstreamTimeoutMs,
   );
-  if (!fetched.ok) return fetched.response;
+  if (!fetched.ok) {
+    logUpstreamWarn("bgm", fetched.status, fetched.code);
+    return fetched.response;
+  }
 
   const upstreamRes = fetched.response;
   if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
     fetched.clearTimeout();
     await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("bgm", upstreamRes.status, "upstream_redirect_blocked");
     return jsonError(502, "upstream_redirect_blocked", "Upstream returned an unexpected redirect");
+  }
+
+  if (upstreamRes.status === 401) {
+    fetched.clearTimeout();
+    await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("bgm", 401, "upstream_auth_failed");
+    return jsonError(502, "upstream_auth_failed", "Upstream authentication failed");
+  }
+
+  if (upstreamRes.status === 403) {
+    fetched.clearTimeout();
+    await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("bgm", 403, "upstream_forbidden");
+    return jsonError(502, "upstream_forbidden", "Upstream rejected gateway request");
   }
 
   const isJson = isStrictJsonContentType(upstreamRes.headers.get("Content-Type"));
 
   if (upstreamRes.status === 429) {
+    logUpstreamWarn("bgm", 429, "upstream_rate_limited");
     const retryAfter = parseRetryAfterSeconds(upstreamRes.headers.get("Retry-After")) ?? 5;
     if (!isJson) {
       fetched.clearTimeout();
@@ -520,6 +548,7 @@ async function forwardBangumiRequest(params: {
       });
     }
   } else if (upstreamRes.status >= 500) {
+    logUpstreamWarn("bgm", upstreamRes.status, "upstream_error");
     if (!isJson) {
       fetched.clearTimeout();
       await upstreamRes.body?.cancel().catch(() => {});
@@ -529,6 +558,7 @@ async function forwardBangumiRequest(params: {
     if (!isJson) {
       fetched.clearTimeout();
       await upstreamRes.body?.cancel().catch(() => {});
+      logUpstreamWarn("bgm", upstreamRes.status, "upstream_client_error");
       return jsonError(
         upstreamRes.status,
         "upstream_client_error",
@@ -538,6 +568,7 @@ async function forwardBangumiRequest(params: {
   } else if (!isJson) {
     fetched.clearTimeout();
     await upstreamRes.body?.cancel().catch(() => {});
+    logUpstreamWarn("bgm", upstreamRes.status, "upstream_invalid_content_type");
     return jsonError(
       502,
       "upstream_invalid_content_type",
@@ -561,10 +592,12 @@ async function forwardBangumiRequest(params: {
 
     if (readResult.status === "timeout") {
       fetched.clearTimeout();
+      logUpstreamWarn("bgm", 504, "upstream_timeout");
       return jsonError(504, "upstream_timeout", "Upstream request timed out");
     }
     if (readResult.status === "error") {
       fetched.clearTimeout();
+      logUpstreamWarn("bgm", 502, "upstream_read_error");
       return jsonError(502, "upstream_read_error", "Failed to read upstream Bangumi response");
     }
 
@@ -576,11 +609,13 @@ async function forwardBangumiRequest(params: {
           readResult.bytes,
         );
       } catch {
+        logUpstreamWarn("bgm", 502, "upstream_invalid_json");
         return jsonError(502, "upstream_invalid_json", "Upstream Bangumi returned invalid UTF-8");
       }
 
       const finalBody = rewriteLainUrlsInJsonText(rawText, publicLainBase);
       if (finalBody === null) {
+        logUpstreamWarn("bgm", 502, "upstream_invalid_json");
         return jsonError(502, "upstream_invalid_json", "Upstream Bangumi returned malformed JSON");
       }
 

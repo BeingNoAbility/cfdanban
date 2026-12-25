@@ -171,19 +171,46 @@ describe("Security guards & multi-key authentication", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("hashes client credential once before the constant-time candidate loop", async () => {
+  it("caches candidate GATEWAY_API_KEYS SHA-256 hashes across warm requests while hashing client key once", async () => {
     const digestSpy = vi.spyOn(crypto.subtle, "digest");
-    const env = createTestEnv({ GATEWAY_API_KEYS: "key-1,key-2,key-3" });
-    const res = await worker.fetch(
+    const env = createTestEnv({
+      GATEWAY_API_KEYS: "warm-cache-key-1,warm-cache-key-2,warm-cache-key-3",
+    });
+
+    // Cold call: 1 hash for client credential + 3 hashes to populate candidate cache = 4
+    const r1 = await worker.fetch(
       new Request("https://gw.example.com/health", {
-        headers: { Authorization: "Bearer key-2" },
+        headers: { Authorization: "Bearer warm-cache-key-2" },
       }),
       env,
       createMockCtx(),
     );
-    expect(res.status).toBe(200);
-    // 1 hash for client credential + 3 hashes for the 3 configured keys (never early-returns, never re-hashes client key)
+    expect(r1.status).toBe(200);
     expect(digestSpy).toHaveBeenCalledTimes(4);
+
+    // Warm call with another valid key: ONLY 1 hash (client credential); all 3 candidates hit cache
+    digestSpy.mockClear();
+    const r2 = await worker.fetch(
+      new Request("https://gw.example.com/health", {
+        headers: { Authorization: "Bearer warm-cache-key-3" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(r2.status).toBe(200);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
+
+    // Warm call with wrong key: STILL only 1 hash and cleanly rejected with 401
+    digestSpy.mockClear();
+    const rBad = await worker.fetch(
+      new Request("https://gw.example.com/health", {
+        headers: { Authorization: "Bearer warm-cache-wrong" },
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(rBad.status).toBe(401);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
   });
 
   it("accepts Bearer or X-API-Key across multiple configured keys and supports rotation", async () => {
@@ -663,17 +690,26 @@ describe("Security guards & multi-key authentication", () => {
       },
     };
     const env = createTestEnv({
-      GATEWAY_API_KEYS: "desktop-key-alpha,android-key-beta",
+      GATEWAY_API_KEYS: "lazy-ip-key-alpha,lazy-ip-key-beta",
       UPSTREAM_RATE_LIMITER: limiter,
     });
+    // Warm the isolate-level candidate key hash cache so digest counts measure per-request work cleanly
+    await worker.fetch(
+      new Request("https://gw.example.com/health", {
+        headers: { Authorization: "Bearer lazy-ip-key-alpha" },
+      }),
+      env,
+      createMockCtx(),
+    );
+
     const digestSpy = vi.spyOn(crypto.subtle, "digest");
 
-    // 1. Validation error (400) -> 1 client key + 2 configured keys = 3 digests (ZERO IP hash)
+    // 1. Validation error (400) -> 1 client key digest ONLY (ZERO IP hash)
     digestSpy.mockClear();
     const rBad = await worker.fetch(
       new Request("https://gw.example.com/bgm/v0/subjects/not-an-id", {
         headers: {
-          Authorization: "Bearer desktop-key-alpha",
+          Authorization: "Bearer lazy-ip-key-alpha",
           "CF-Connecting-IP": "203.0.113.55",
         },
       }),
@@ -681,15 +717,15 @@ describe("Security guards & multi-key authentication", () => {
       createMockCtx(),
     );
     expect(rBad.status).toBe(400);
-    expect(digestSpy).toHaveBeenCalledTimes(3);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
 
-    // 2. Cold cache MISS -> 3 auth digests + 1 lazy IP hash = 4 digests
+    // 2. Cold cache MISS -> 1 client key digest + 1 lazy IP hash = 2 digests
     digestSpy.mockClear();
     const ctxMiss = createMockCtx();
     const rMiss = await worker.fetch(
       new Request("https://gw.example.com/bgm/v0/subjects/400602", {
         headers: {
-          Authorization: "Bearer desktop-key-alpha",
+          Authorization: "Bearer lazy-ip-key-alpha",
           "CF-Connecting-IP": "203.0.113.55",
         },
       }),
@@ -699,14 +735,14 @@ describe("Security guards & multi-key authentication", () => {
     await ctxMiss.flush();
     expect(rMiss.status).toBe(200);
     expect(rMiss.headers.get("X-Cache")).toBe("MISS");
-    expect(digestSpy).toHaveBeenCalledTimes(4);
+    expect(digestSpy).toHaveBeenCalledTimes(2);
 
-    // 3. Warm cache HIT -> 3 auth digests ONLY (ZERO IP hash!)
+    // 3. Warm cache HIT -> 1 client key digest ONLY (ZERO IP hash!)
     digestSpy.mockClear();
     const rHit = await worker.fetch(
       new Request("https://gw.example.com/bgm/v0/subjects/400602", {
         headers: {
-          Authorization: "Bearer desktop-key-alpha",
+          Authorization: "Bearer lazy-ip-key-alpha",
           "CF-Connecting-IP": "203.0.113.55",
         },
       }),
@@ -715,6 +751,6 @@ describe("Security guards & multi-key authentication", () => {
     );
     expect(rHit.status).toBe(200);
     expect(rHit.headers.get("X-Cache")).toBe("HIT");
-    expect(digestSpy).toHaveBeenCalledTimes(3);
+    expect(digestSpy).toHaveBeenCalledTimes(1);
   });
 });

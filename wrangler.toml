@@ -60,7 +60,7 @@ LAIN_HOST = ""
 CACHE_ORIGIN = ""
 
 # Timeouts & limits (MAX_IMAGE_BYTES defaults to 4 MiB and is clamped to [64 KiB, 8 MiB]).
-UPSTREAM_TIMEOUT_MS = "10000"
+UPSTREAM_TIMEOUT_MS = "8000"
 MAX_IMAGE_BYTES = "4194304"
 
 # Edge Cache API TTLs in seconds (set to "0" to disable caching for a category).
