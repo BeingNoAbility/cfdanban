@@ -22,8 +22,10 @@ enabled = true
 #
 # Optional Free-plan Workers Rate Limiting binding (requires wrangler >= 4.36.0; no-op when unbound).
 # Gates ONLY upstream-bound API cache MISSes (uncached POST /api/v2/match & cold DanDanPlay/Bangumi misses)
-# per key SHA-256 prefix across `dandan` / `bgm` buckets (excludes cache HITs, /health, probes, and /bgm/lain/*);
-# returns 429 + Retry-After: 5 on limit, fails open on binding errors, per-colo approximate:
+# across `dandan` / `bgm` buckets (excludes cache HITs, /health, probes, and /bgm/lain/*).
+# When RATE_LIMIT_SCOPE = "ip" (default), keys are isolated per `${bucket}:${keyId}:${ipHash}` so a single
+# noisy client sharing a public desktop key cannot trigger 429s for other users on the same Cloudflare colo.
+# Returns 429 + Retry-After: 5 on limit, fails open on binding errors, per-colo approximate:
 # [[ratelimits]]
 # name = "UPSTREAM_RATE_LIMITER"
 # namespace_id = "1001"
@@ -31,7 +33,7 @@ enabled = true
 
 [vars]
 # Honest User-Agent sent to upstream DanDanPlay & Bangumi APIs (required by Bangumi).
-UPSTREAM_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/cfdanban)"
+UPSTREAM_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/mpvhub)"
 
 # Upstream origins (HTTPS required; http:// is permitted only for local loopback testing).
 DANDAN_UPSTREAM_ORIGIN = "https://api.dandanplay.net"
@@ -39,10 +41,13 @@ BGM_V0_UPSTREAM_ORIGIN = "https://api.bgm.tv"
 BGM_P1_UPSTREAM_ORIGIN = "https://next.bgm.tv"
 BGM_LAIN_UPSTREAM_ORIGIN = "https://lain.bgm.tv"
 
-# Feature toggles (Option A defaults: faithful official JSON passthrough + optional image proxy).
-ENABLE_LAIN_PROXY = "true"
+# Feature toggles (public-shared safe defaults: keep image proxying disabled to protect the
+# 100k/day free Worker quota and avoid Companion browser Sec-Fetch-Dest: image 403 errors;
+# self-hosted private instances may enable ENABLE_LAIN_PROXY = "true" if desired).
+ENABLE_LAIN_PROXY = "false"
 REWRITE_BGM_IMAGE_URLS = "false"
 ALLOW_PUBLIC_HEALTH = "false"
+RATE_LIMIT_SCOPE = "ip"
 
 # Optional subdomain routing (leave empty to use single-domain path prefixes /dandan, /bgm, /bgm/lain).
 DANDAN_HOST = ""

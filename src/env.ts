@@ -17,6 +17,7 @@ export interface Env {
   ENABLE_LAIN_PROXY?: string;
   REWRITE_BGM_IMAGE_URLS?: string;
   ALLOW_PUBLIC_HEALTH?: string;
+  RATE_LIMIT_SCOPE?: string;
 
   DANDAN_HOST?: string;
   BGM_HOST?: string;
@@ -50,6 +51,8 @@ export interface CacheTtlConfig {
   bgmImage: number;
 }
 
+export type RateLimitScope = "ip" | "key";
+
 export interface ResolvedConfig {
   gatewayApiKeys: string[];
   dandanAppId: string;
@@ -64,6 +67,7 @@ export interface ResolvedConfig {
   enableLainProxy: boolean;
   rewriteBgmImageUrls: boolean;
   allowPublicHealth: boolean;
+  rateLimitScope: RateLimitScope;
 
   dandanHost: string;
   bgmHost: string;
@@ -78,7 +82,7 @@ export interface ResolvedConfig {
   upstreamRateLimiter?: RateLimit;
 }
 
-const DEFAULT_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/cfdanban)";
+const DEFAULT_USER_AGENT = "cfdanban/1.0.0 (+https://github.com/BeingNoAbility/mpvhub)";
 const MAX_CACHE_TTL_SECONDS = 30 * 24 * 3600; // 30 days
 
 /**
@@ -181,6 +185,11 @@ function parseCacheVersion(raw: string | undefined): string {
   return "v1";
 }
 
+function parseRateLimitScope(raw: string | undefined): RateLimitScope {
+  const v = (raw ?? "").trim().toLowerCase();
+  return v === "key" ? "key" : "ip";
+}
+
 export function resolveConfig(env: Env): ResolvedConfig {
   return {
     gatewayApiKeys: parseKeyList(env.GATEWAY_API_KEYS),
@@ -193,9 +202,10 @@ export function resolveConfig(env: Env): ResolvedConfig {
     bgmP1UpstreamOrigin: parseOrigin(env.BGM_P1_UPSTREAM_ORIGIN, "https://next.bgm.tv"),
     bgmLainUpstreamOrigin: parseOrigin(env.BGM_LAIN_UPSTREAM_ORIGIN, "https://lain.bgm.tv"),
 
-    enableLainProxy: parseBool(env.ENABLE_LAIN_PROXY, true),
+    enableLainProxy: parseBool(env.ENABLE_LAIN_PROXY, false),
     rewriteBgmImageUrls: parseBool(env.REWRITE_BGM_IMAGE_URLS, false),
     allowPublicHealth: parseBool(env.ALLOW_PUBLIC_HEALTH, false),
+    rateLimitScope: parseRateLimitScope(env.RATE_LIMIT_SCOPE),
 
     dandanHost: parseHost(env.DANDAN_HOST),
     bgmHost: parseHost(env.BGM_HOST),

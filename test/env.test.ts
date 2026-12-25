@@ -11,9 +11,11 @@ describe("Environment configuration parsing & clamping", () => {
     expect(cfg.bgmV0UpstreamOrigin).toBe("https://api.bgm.tv");
     expect(cfg.bgmP1UpstreamOrigin).toBe("https://next.bgm.tv");
     expect(cfg.bgmLainUpstreamOrigin).toBe("https://lain.bgm.tv");
-    expect(cfg.enableLainProxy).toBe(true);
+    expect(cfg.enableLainProxy).toBe(false);
     expect(cfg.rewriteBgmImageUrls).toBe(false);
     expect(cfg.allowPublicHealth).toBe(false);
+    expect(cfg.rateLimitScope).toBe("ip");
+    expect(cfg.upstreamUserAgent).toContain("https://github.com/BeingNoAbility/mpvhub");
     expect(cfg.dandanHost).toBe("");
     expect(cfg.bgmHost).toBe("");
     expect(cfg.lainHost).toBe("");
@@ -23,6 +25,8 @@ describe("Environment configuration parsing & clamping", () => {
     expect(cfg.cacheVersion).toBe("v1");
     expect(cfg.upstreamRateLimiter).toBeUndefined();
 
+    expect(resolveConfig({ RATE_LIMIT_SCOPE: "key" }).rateLimitScope).toBe("key");
+    expect(resolveConfig({ RATE_LIMIT_SCOPE: "invalid" }).rateLimitScope).toBe("ip");
     const mockLimiter: RateLimit = {
       limit: async () => ({ success: true }),
     };

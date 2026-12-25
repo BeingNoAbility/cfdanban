@@ -605,28 +605,20 @@ async function forwardBangumiRequest(params: {
     }
 
     // Exceeded 2 MiB rewrite cap: fall back to unrewritten passthrough stream under active timeout.
-    const allowEdgeCache =
-      Boolean(cacheKey) &&
-      (declaredLength === null || declaredLength <= MAX_CACHEABLE_JSON_BYTES);
+    // Do NOT cache unrewritten payload under the `-rw-` rewritten namespace.
     const cleanHeaders = buildCleanUpstreamJsonHeaders(
       upstreamRes,
       cacheTtlSeconds,
-      allowEdgeCache ? "MISS" : "BYPASS",
+      "BYPASS",
     );
     const passthrough = wrapStreamWithTimeout(
       { kind: "peeked", chunks: readResult.chunks, reader: readResult.reader },
       fetched,
     );
-    const response = new Response(passthrough, {
+    return new Response(passthrough, {
       status: 200,
       headers: cleanHeaders,
     });
-    if (cacheKey && allowEdgeCache) {
-      putCachedResponse(ctx, config.cacheVersion, cacheKey, response, cacheTtlSeconds, {
-        requireJsonFraming: true,
-      });
-    }
-    return response;
   }
 
   const allowEdgeCache =

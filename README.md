@@ -1,6 +1,6 @@
 # cfdanban
 
-面向自用播放器客户端（如 `uvu-anime`、`UnU-Player`）的 **Cloudflare Workers 统一只读 API 网关**：
+面向播放器客户端（如 `mpvhub` 的 `uvu-anime` 插件及自建客户端）的 **Cloudflare Workers 统一只读 API 网关**：
 
 - **密钥永不离开服务端**：弹弹play 官方 `AppID` / `AppSecret` 仅保存在 Cloudflare Worker Secrets 中，由边缘节点使用 Web Crypto 实时计算 `X-Timestamp` / `X-Signature` 并签名转发；
 - **1:1 复刻官方 API 路径与响应契约**：同时覆盖 DanDanPlay v2、Bangumi 官方 `v0`、Bangumi Next `p1` 及可选 `lain.bgm.tv` 图片代理，客户端切线只需替换 `Base URL` 并附带统一鉴权头；
@@ -171,11 +171,11 @@ npm run deploy
 3. **可选：Workers `[[ratelimits]]` 绑定 `UPSTREAM_RATE_LIMITER`（免费版可用，需 `wrangler >= 4.36.0`，未绑定时自动零开销跳过）**
    已在网关代码中内置可选 `UPSTREAM_RATE_LIMITER` 限流钩子，在 [wrangler.toml](./wrangler.toml) 取消注释 `[[ratelimits]]` 即可生效：
    - **仅对回源 API 缓存 MISS 计费**：仅在鉴权、参数校验通过且边缘缓存未命中后、向 DanDanPlay / Bangumi 回源前触发（覆盖未缓存的 `POST /dandan/api/v2/match`、非零 `from` 增量游标及冷启动 API MISS）；**不计入**缓存 HIT（含 POST 搜索缓存命中）、`/health`、`HEAD` 探针、参数错误（`400`/`405`/`413`）及 `/bgm/lain/*` 图片代理（避免冷启动评论区批量加载头像/表情触发误杀）。
-   - **按服务桶 + 非可逆 Key 指纹隔离**：以 `${bucket}:${keyId}`（`bucket` 为 `dandan` 或 `bgm`，`keyId` 为鉴权 Key 的 16 位 SHA-256 十六进制前缀，绝不泄露原始密钥）作为限流键，可防止已泄露 Key 通过多 IP 刷爆上游 `DANDAN_APP_ID` 配额。
+   - **按服务桶 + 非可逆 Key/IP 指纹隔离**：默认（`RATE_LIMIT_SCOPE = "ip"`）以 `${bucket}:${keyId}:${ipHash}`（`bucket` 为 `dandan` 或 `bgm`，`keyId` 为鉴权 Key 的 16 位 SHA-256 前缀，`ipHash` 为 `CF-Connecting-IP` 的 16 位 SHA-256 前缀，绝不记录原始密钥或明文 IP）隔离限流，避免共享桌面 Key 下单个异常用户连坐同机房正常用户；如需按共享 Key 总阀限流，可设为 `RATE_LIMIT_SCOPE = "key"`。
    - **客户端友好的限流与容错契约**：超限时返回 `429`、`Retry-After: 5` 与 `{"error":{"code":"gateway_rate_limited","retryAfterSeconds":5}}`（低于客户端 15s 严重熔断阈值，不误触发 5 分钟熔断）；绑定异常时默认 **fail-open** 并记录脱敏 `console.warn`；`period` 仅支持 `10` 或 `60` 秒（单节点近似计数，需与上方边缘 WAF 配合保护 Worker 10 万次/天免费配额）。
 4. **关于 Workers 免费版 10 万次/天配额与图片代理**
    - 即使命中 Worker 内部的 Cache API，**每次进入 Worker 的请求仍计入 10 万次/天配额**（免费版超额会停服，无天价账单风险）。
-   - 因此默认采用 **Option A**（`REWRITE_BGM_IMAGE_URLS = "false"`）：API 返回原样透传官方 JSON（保留 `lain.bgm.tv`），客户端可优先直连或本地缓存图片，仅在需要时走 `/bgm/lain/*`；如需临时关闭图片代理，将 `ENABLE_LAIN_PROXY` 设为 `"false"` 重新部署即可。
+   - 因此面向公网共享默认双关图片代理（`ENABLE_LAIN_PROXY = "false"` 且 `REWRITE_BGM_IMAGE_URLS = "false"`）：API 返回原样透传官方 JSON（保留 `lain.bgm.tv`），既防止共享 Key 被刷穿 `/bgm/lain/*` 配额，也避免手机副屏浏览器因 `Sec-Fetch-Dest: image` 触发 `403` 裂图；自建私有实例如需开启图片反代，可将 `ENABLE_LAIN_PROXY` 设为 `"true"` 后重新部署。
    - 若你希望网关统一将 Bangumi JSON 响应里的 `lain.bgm.tv` 头像/封面/BBCode `[img]` 改写为网关地址，可在 `wrangler.toml` 将 `REWRITE_BGM_IMAGE_URLS` 改为 `"true"`（内部采用 ≤ 2 MiB 线性单遍扫描器，超限自动无改写透传，避免突破 Free-Tier 10 ms CPU 上限）。
 5. **预留第二层防刷扩展位**
    [src/security.ts](./src/security.ts) 中的 `authenticateRequest` 已预留 `CustomTokenVerifier` 钩子，后续如遇大规模脚本盗刷，可直接接入 Turnstile 一次性设备激活签发的短期 HMAC/JWT Token，无需改动路由与上游处理器。

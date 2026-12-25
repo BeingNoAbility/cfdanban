@@ -474,7 +474,7 @@ describe("Security guards & multi-key authentication", () => {
     await ctxDd1.flush();
     expect(rDd1.status).toBe(200);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatch(/^dandan:[0-9a-f]{16}$/);
+    expect(calls[0]).toMatch(/^dandan:[0-9a-f]{16}:local$/);
     expect(calls[0]).not.toContain("desktop-key-alpha");
 
     // Warm cache HIT on GET /dandan/api/v2/bangumi/17529 -> does NOT call .limit()
@@ -529,6 +529,26 @@ describe("Security guards & multi-key authentication", () => {
     });
     expect(fetchSpy.mock.calls.length).toBe(fetchCountBeforeDeny);
 
+    // Same shared API key from a DIFFERENT client IP (CF-Connecting-IP) gets its own isolated bucket!
+    const rDiffIp = await worker.fetch(
+      new Request("https://gw.example.com/dandan/api/v2/match", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer desktop-key-alpha",
+          "CF-Connecting-IP": "203.0.113.42",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ fileName: "Frieren - 02.mkv" }),
+      }),
+      env,
+      createMockCtx(),
+    );
+    expect(rDiffIp.status).toBe(200);
+    const diffIpCall = calls[calls.length - 1]!;
+    expect(diffIpCall).toMatch(/^dandan:[0-9a-f]{16}:[0-9a-f]{16}$/);
+    expect(diffIpCall).not.toContain("203.0.113.42");
+    expect(diffIpCall).not.toBe(calls[0]);
+
     // Separate API key (android-key-beta) has its own isolated dandan bucket
     const rOtherKey = await worker.fetch(
       new Request("https://gw.example.com/dandan/api/v2/match", {
@@ -541,9 +561,37 @@ describe("Security guards & multi-key authentication", () => {
     );
     expect(rOtherKey.status).toBe(200);
     const otherKeyCall = calls[calls.length - 1]!;
-    expect(otherKeyCall).toMatch(/^dandan:[0-9a-f]{16}$/);
+    expect(otherKeyCall).toMatch(/^dandan:[0-9a-f]{16}:local$/);
     expect(otherKeyCall).not.toBe(calls[0]);
     expect(otherKeyCall).not.toContain("android-key-beta");
+
+    // Explicit RATE_LIMIT_SCOPE="key" uses shared per-key bucket `${bucket}:${keyId}`
+    const keyScopeCalls: string[] = [];
+    const keyScopeEnv = createTestEnv({
+      RATE_LIMIT_SCOPE: "key",
+      UPSTREAM_RATE_LIMITER: {
+        async limit({ key }) {
+          keyScopeCalls.push(key);
+          return { success: true };
+        },
+      },
+    });
+    const rKeyScope = await worker.fetch(
+      new Request("https://gw.example.com/dandan/api/v2/match", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer desktop-key-alpha",
+          "CF-Connecting-IP": "198.51.100.7",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ fileName: "Frieren - 02.mkv" }),
+      }),
+      keyScopeEnv,
+      createMockCtx(),
+    );
+    expect(rKeyScope.status).toBe(200);
+    expect(keyScopeCalls).toHaveLength(1);
+    expect(keyScopeCalls[0]).toMatch(/^dandan:[0-9a-f]{16}$/);
 
     // Separate bgm bucket for desktop-key-alpha still works, and cached POST search bypasses .limit()
     const ctxBgm1 = createMockCtx();
@@ -558,7 +606,7 @@ describe("Security guards & multi-key authentication", () => {
     );
     await ctxBgm1.flush();
     expect(rBgm1.status).toBe(200);
-    expect(calls[calls.length - 1]).toMatch(/^bgm:[0-9a-f]{16}$/);
+    expect(calls[calls.length - 1]).toMatch(/^bgm:[0-9a-f]{16}:local$/);
 
     const callsBeforePostHit = calls.length;
     const rBgmHit = await worker.fetch(

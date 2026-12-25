@@ -197,16 +197,39 @@ export async function authenticateRequest(
 }
 
 /**
+ * Builds the non-reversible rate-limit subject identifier for `enforceUpstreamRateLimit`.
+ * - `rateLimitScope === "ip"` (default): `${keyId}:${ipHash}` where `ipHash` is the first
+ *   16 hex chars of SHA-256(CF-Connecting-IP) (or `"local"` when absent in local tests).
+ *   Prevents one noisy client sharing a public key from exhausting the bucket for other users.
+ * - `rateLimitScope === "key"`: `${keyId}` (shared per-key bucket).
+ */
+export async function resolveRateLimitSubject(
+  request: Request,
+  config: ResolvedConfig,
+  keyId: string,
+): Promise<string> {
+  if (config.rateLimitScope === "key") {
+    return keyId;
+  }
+  const rawIp = request.headers.get("CF-Connecting-IP")?.trim() ?? "";
+  if (!rawIp) {
+    return `${keyId}:local`;
+  }
+  const ipHash = bytesToHexPrefix(await sha256Bytes(rawIp), 8);
+  return `${keyId}:${ipHash}`;
+}
+
+/**
  * Optional upstream cache-MISS rate limiter backed by Cloudflare Workers `[[ratelimits]]`.
  * - Clean no-op when `UPSTREAM_RATE_LIMITER` is unbound.
- * - Uses `${bucket}:${keyId}` (never raw API keys) and invokes `.limit()` as an RPC method.
+ * - Uses `${bucket}:${rateLimitSubject}` (never raw API keys or raw IPs) and invokes `.limit()` as an RPC method.
  * - Returns `429` with fixed `Retry-After: 5` (< 15s client severe circuit-breaker threshold).
  * - Fails open with a sanitized warning if the binding throws.
  */
 export async function enforceUpstreamRateLimit(
   config: ResolvedConfig,
   bucket: RateLimitBucket,
-  keyId: string,
+  rateLimitSubject: string,
 ): Promise<Response | null> {
   const limiter = config.upstreamRateLimiter;
   if (!limiter || typeof limiter.limit !== "function") {
@@ -215,7 +238,7 @@ export async function enforceUpstreamRateLimit(
 
   try {
     // Invoke strictly as a method on the RPC binding (never destructure `limit`).
-    const outcome = await limiter.limit({ key: `${bucket}:${keyId}` });
+    const outcome = await limiter.limit({ key: `${bucket}:${rateLimitSubject}` });
     if (!outcome?.success) {
       return jsonError(
         429,
